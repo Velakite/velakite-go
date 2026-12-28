@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -103,7 +103,7 @@ func asMap(t *testing.T, v any) map[string]any {
 }
 
 func TestCaptureErrorPayload(t *testing.T) {
-	t.Setenv("VIAKITE_RELEASE", "shop@1.2.3")
+	t.Setenv("VELAKITE_RELEASE", "shop@1.2.3")
 	t.Setenv("VIAKITE_ENV", "staging")
 	c, api, _ := newErrorsClient(t, Options{PublicKey: "pk_test_us_abc"})
 	r := httptest.NewRequest(http.MethodPost, "http://shop.test/cart?coupon=X1", nil)
@@ -153,7 +153,7 @@ func TestCaptureErrorPayload(t *testing.T) {
 		t.Errorf("runtime = %v", rt)
 	}
 	sdk := asMap(t, e["sdk"])
-	if sdk["name"] != "viakite.go" || sdk["version"] != Version {
+	if sdk["name"] != "velakite.go" || sdk["version"] != Version {
 		t.Errorf("sdk = %v", sdk)
 	}
 }
@@ -186,7 +186,7 @@ func TestCaptureMessage(t *testing.T) {
 const errorsPublicKey = "pk_test_us_errors"
 
 func TestCaptureNeedsAPublicKey(t *testing.T) {
-	t.Setenv("VIAKITE_PUBLIC_KEY", "")
+	t.Setenv("VELAKITE_PUBLIC_KEY", "")
 	api := &fakeErrorsAPI{}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
@@ -267,7 +267,7 @@ func TestFramesAndInApp(t *testing.T) {
 	_ = c.Flush(context.Background())
 	frames := framesOf(t, exceptions(t, api.events()[0])[0])
 	last := frames[len(frames)-1]
-	if last["function"] != "TestFramesAndInApp" || last["module"] != "github.com/viakite/viakite-go" ||
+	if last["function"] != "TestFramesAndInApp" || last["module"] != "github.com/velakite/velakite-go" ||
 		last["in_app"] != true || !strings.HasSuffix(last["abs_path"].(string), "errors_test.go") ||
 		last["lineno"].(float64) == 0 {
 		t.Fatalf("newest frame = %v (the SDK's own frames must be skipped)", last)

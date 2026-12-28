@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"bytes"
@@ -29,9 +29,9 @@ type Error struct {
 
 func (e *Error) Error() string {
 	if e.Status == 0 {
-		return fmt.Sprintf("viakite: %d event(s) not sent: %s", e.Events, e.Message)
+		return fmt.Sprintf("velakite: %d event(s) not sent: %s", e.Events, e.Message)
 	}
-	return fmt.Sprintf("viakite: %d event(s) not sent: %d %s %s", e.Events, e.Status, e.Code, e.Message)
+	return fmt.Sprintf("velakite: %d event(s) not sent: %d %s %s", e.Events, e.Status, e.Code, e.Message)
 }
 
 // sleepFunc waits d or until ctx ends; tests replace it.
@@ -94,17 +94,17 @@ func (c *Client) post(ctx context.Context, events []wireEvent) *Error {
 	if err != nil {
 		return &Error{Status: 400, Code: "bad_request", Message: err.Error(), Events: len(events)}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.Endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(untraced(ctx), http.MethodPost, c.opts.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return &Error{Message: err.Error(), Events: len(events)}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.opts.SecretKey)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "viakite-go/"+Version)
+	req.Header.Set("User-Agent", "velakite-go/"+Version)
 	res, err := c.opts.HTTPClient.Do(req)
 	if err != nil {
-		c.debugf("could not reach Viakite: %v", err)
-		return &Error{Message: "could not reach Viakite: " + err.Error(), Events: len(events)}
+		c.debugf("could not reach Velakite: %v", err)
+		return &Error{Message: "could not reach Velakite: " + err.Error(), Events: len(events)}
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
@@ -130,6 +130,6 @@ func (c *Client) post(ctx context.Context, events []wireEvent) *Error {
 
 func (c *Client) debugf(format string, args ...any) {
 	if c.opts.Debug {
-		log.Printf("viakite: "+format, args...)
+		log.Printf("velakite: "+format, args...)
 	}
 }

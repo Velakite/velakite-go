@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -134,7 +134,7 @@ func TestSessionsOff(t *testing.T) {
 	if n := len(api.sessionBodies()); n != 0 {
 		t.Fatalf("sent %d sessions bodies with DisableSessions", n)
 	}
-	t.Setenv("VIAKITE_PUBLIC_KEY", "")
+	t.Setenv("VELAKITE_PUBLIC_KEY", "")
 	bare, err := New(Options{SecretKey: testKey, Project: "prj_1", FlushInterval: -1})
 	if err != nil {
 		t.Fatal(err)

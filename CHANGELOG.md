@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0 (2026-12-28)
+
+
+### Features
+
+* rename Viakite to Velakite
+
+## 1.5.0 (2026-12-26)
+
+
+### Features
+
+* **sdk:** tracing in the Node and Go SDKs
+
 ## 1.4.0 (2026-12-03)
 
 

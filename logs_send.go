@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"bytes"
@@ -33,9 +33,9 @@ type LogsError struct {
 
 func (e *LogsError) Error() string {
 	if e.Status == 0 {
-		return fmt.Sprintf("viakite: %d log line(s) not sent: %s", e.Lines, e.Message)
+		return fmt.Sprintf("velakite: %d log line(s) not sent: %s", e.Lines, e.Message)
 	}
-	return fmt.Sprintf("viakite: %d log line(s) not sent: %d %s", e.Lines, e.Status, e.Message)
+	return fmt.Sprintf("velakite: %d log line(s) not sent: %d %s", e.Lines, e.Status, e.Message)
 }
 
 // send posts one batch, trying again after a network error, 429 or 5xx up
@@ -95,19 +95,19 @@ func encodeLogsBody(batch []json.RawMessage) ([]byte, bool, error) {
 
 // post makes one try.
 func (c *logsCore) post(ctx context.Context, body []byte, gzipped bool, lines int) *LogsError {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(untraced(ctx), http.MethodPost, c.cfg.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return &LogsError{Message: err.Error(), Lines: lines}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.cfg.key)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "viakite-go/"+Version)
+	req.Header.Set("User-Agent", "velakite-go/"+Version)
 	if gzipped {
 		req.Header.Set("Content-Encoding", "gzip")
 	}
 	res, err := c.cfg.httpClient.Do(req)
 	if err != nil {
-		return &LogsError{Message: "could not reach Viakite: " + err.Error(), Lines: lines}
+		return &LogsError{Message: "could not reach Velakite: " + err.Error(), Lines: lines}
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))

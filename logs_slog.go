@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -128,7 +128,7 @@ func fieldsToMap(fields []field, line *logLine) map[string]any {
 	return m
 }
 
-// levelFromSlog maps a slog level to a Viakite level: below Debug is trace,
+// levelFromSlog maps a slog level to a Velakite level: below Debug is trace,
 // above Error is fatal, and the levels between round down.
 func levelFromSlog(l slog.Level) LogLevel {
 	switch {
@@ -147,7 +147,7 @@ func levelFromSlog(l slog.Level) LogLevel {
 }
 
 // Handler answers a log/slog handler that sends every record as a line, so
-// slog.New(logs.Handler(nil)) logs to Viakite. opts may be nil; its Level
+// slog.New(logs.Handler(nil)) logs to Velakite. opts may be nil; its Level
 // sets the lowest slog level kept (on top of WithMinLevel), AddSource adds
 // code.filepath, code.lineno and code.function, and ReplaceAttr is applied
 // to every attribute that is not a group.

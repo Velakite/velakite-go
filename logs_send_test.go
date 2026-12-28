@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"compress/gzip"

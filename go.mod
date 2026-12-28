@@ -1,3 +1,3 @@
-module github.com/viakite/viakite-go
+module github.com/velakite/velakite-go
 
 go 1.22

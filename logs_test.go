@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -36,8 +36,8 @@ func TestLogsEndpointFromRegion(t *testing.T) {
 }
 
 func TestLogsEnvFallbacks(t *testing.T) {
-	for _, k := range []string{"VIAKITE_SERVICE", "OTEL_SERVICE_NAME", "VIAKITE_ENVIRONMENT",
-		"VIAKITE_RELEASE", "GITHUB_SHA", "RENDER_GIT_COMMIT", "HEROKU_SLUG_COMMIT"} {
+	for _, k := range []string{"VELAKITE_SERVICE", "OTEL_SERVICE_NAME", "VELAKITE_ENVIRONMENT",
+		"VELAKITE_RELEASE", "GITHUB_SHA", "RENDER_GIT_COMMIT", "HEROKU_SLUG_COMMIT"} {
 		t.Setenv(k, "")
 	}
 	cfg, _ := resolveLogsConfig(testPublicKey, nil)
@@ -46,12 +46,12 @@ func TestLogsEnvFallbacks(t *testing.T) {
 	}
 	t.Setenv("OTEL_SERVICE_NAME", "otel-svc")
 	t.Setenv("RENDER_GIT_COMMIT", "abc123")
-	t.Setenv("VIAKITE_ENVIRONMENT", "staging")
+	t.Setenv("VELAKITE_ENVIRONMENT", "staging")
 	cfg, _ = resolveLogsConfig(testPublicKey, nil)
 	if cfg.service != "otel-svc" || cfg.release != "abc123" || cfg.environment != "staging" {
 		t.Errorf("from env = %q %q %q", cfg.service, cfg.release, cfg.environment)
 	}
-	t.Setenv("VIAKITE_SERVICE", "vk-svc")
+	t.Setenv("VELAKITE_SERVICE", "vk-svc")
 	t.Setenv("GITHUB_SHA", "def456")
 	cfg, _ = resolveLogsConfig(testPublicKey, nil)
 	if cfg.service != "vk-svc" || cfg.release != "def456" {

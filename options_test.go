@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"testing"
@@ -40,5 +40,39 @@ func TestULID(t *testing.T) {
 	at := time.UnixMilli(1469918176385)
 	if id := newULID(at); len(id) != 26 || id[:10] != "01ARYZ6S41" {
 		t.Errorf("ulid = %s, want the time part 01ARYZ6S41", id)
+	}
+}
+
+// Servers set up before the product was renamed have VIAKITE_ variables.
+func TestOldEnvNames(t *testing.T) {
+	for _, name := range []string{"PUBLIC_KEY", "RELEASE", "ENV", "ENVIRONMENT", "SERVICE"} {
+		t.Setenv("VELAKITE_"+name, "")
+		t.Setenv("VIAKITE_"+name, "old-"+name)
+	}
+	t.Setenv("OTEL_SERVICE_NAME", "otel")
+	base := Options{SecretKey: "sk_test_us_abc", Project: "prj_1"}
+	o, err := base.resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.PublicKey != "old-PUBLIC_KEY" || o.Release != "old-RELEASE" || o.Environment != "old-ENV" || o.Service != "old-SERVICE" {
+		t.Errorf("options = %q %q %q %q", o.PublicKey, o.Release, o.Environment, o.Service)
+	}
+	cfg, err := resolveLogsConfig(testPublicKey, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.release != "old-RELEASE" || cfg.environment != "old-ENVIRONMENT" || cfg.service != "old-SERVICE" {
+		t.Errorf("logs = %q %q %q", cfg.release, cfg.environment, cfg.service)
+	}
+
+	for _, name := range []string{"PUBLIC_KEY", "RELEASE", "ENV", "SERVICE"} {
+		t.Setenv("VELAKITE_"+name, "new-"+name)
+	}
+	if o, err = base.resolve(); err != nil {
+		t.Fatal(err)
+	}
+	if o.PublicKey != "new-PUBLIC_KEY" || o.Release != "new-RELEASE" || o.Environment != "new-ENV" || o.Service != "new-SERVICE" {
+		t.Errorf("new names first = %q %q %q %q", o.PublicKey, o.Release, o.Environment, o.Service)
 	}
 }

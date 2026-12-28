@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -111,7 +111,7 @@ func TestTrackAndIdentify(t *testing.T) {
 	}
 	h := api.headers[0]
 	if h.Get("Authorization") != "Bearer "+testKey || h.Get("Content-Type") != "application/json" ||
-		!strings.HasPrefix(h.Get("User-Agent"), "viakite-go/") {
+		!strings.HasPrefix(h.Get("User-Agent"), "velakite-go/") {
 		t.Errorf("headers = %v", h)
 	}
 }

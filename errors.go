@@ -1,10 +1,9 @@
-package viakite
+package velakite
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -13,7 +12,7 @@ import (
 // ErrorLevel is how serious an error event is.
 type ErrorLevel string
 
-// The levels Viakite Errors knows.
+// The levels Velakite Errors knows.
 const (
 	ErrorLevelFatal   ErrorLevel = "fatal"
 	ErrorLevelError   ErrorLevel = "error"
@@ -95,7 +94,7 @@ func WithRequest(r *http.Request) ErrorOption {
 	}
 }
 
-// CaptureError queues err for Viakite Errors with the stack where it was
+// CaptureError queues err for Velakite Errors with the stack where it was
 // captured and the chain of errors it wraps, and returns the event's id
 // (32 hex characters). It returns "" when err is nil or the event was not
 // queued: the client is shut down, the queue is full, or the project is
@@ -106,7 +105,7 @@ func (c *Client) CaptureError(ctx context.Context, err error, opts ...ErrorOptio
 	if err == nil {
 		return ""
 	}
-	e := c.newErrorEvent(ErrorLevelError, opts)
+	e := c.newErrorEvent(ctx, ErrorLevelError, opts)
 	c.markErrored(ctx, e.req)
 	e.Exception = exceptionChain(err, callerFrames(), mechanism{Type: "generic", Handled: true})
 	return c.addError(e)
@@ -122,7 +121,7 @@ func (c *Client) CaptureMessage(ctx context.Context, msg string, level ErrorLeve
 	if level == "" {
 		level = ErrorLevelInfo
 	}
-	e := c.newErrorEvent(level, opts)
+	e := c.newErrorEvent(ctx, level, opts)
 	e.Message = msg
 	return c.addError(e)
 }
@@ -139,7 +138,7 @@ func (c *Client) Recover(ctx context.Context) {
 	if v == nil {
 		return
 	}
-	c.capturePanic(v, ErrorLevelFatal)
+	c.capturePanic(ctx, v, ErrorLevelFatal)
 	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.opts.Timeout)
 	c.sending.Lock()
 	_ = c.flushErrors(flushCtx)
@@ -150,6 +149,8 @@ func (c *Client) Recover(ctx context.Context) {
 
 // Middleware captures panics in next's handlers with the request's method,
 // URL and User-Agent, and answers 500 when the handler wrote nothing yet.
+// With tracing on each request runs inside a span, joined to its caller's
+// trace (traces_http.go).
 // It also counts every request for release health (errors_sessions.go):
 // a panic makes it crashed, a CaptureError with its context or
 // WithRequest(r) errored; Options.DisableSessions turns that off.
@@ -161,21 +162,30 @@ func (c *Client) Recover(ctx context.Context) {
 // a response on purpose, not a bug, so it is passed on and not captured.
 func (c *Client) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r, session := c.beginSession(r)
-		defer c.endSession(session)
 		rw := &recordingWriter{ResponseWriter: w}
+		r, span := c.traces.beginRequest(r)
+		r, session := c.beginSession(r)
+		// The mux writes its pattern on this r, so it is read at the end, here and
+		// in a Middleware put around this one.
+		defer func() {
+			SpanFromContext(r.Context()).noteRoute(r)
+			span.endRequest(rw)
+		}()
+		defer c.endSession(session)
 		defer func() {
 			v := recover()
 			if v == nil {
 				return
 			}
-			if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+			if isAbort(v) {
+				rw.noReply = true
 				panic(v)
 			}
+			span.recordPanic(v)
 			session.mark(outcomeCrashed)
-			c.capturePanic(v, ErrorLevelError, WithRequest(r))
+			c.capturePanic(r.Context(), v, ErrorLevelError, WithRequest(r))
 			if !rw.wrote {
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				http.Error(rw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			}
 		}()
 		next.ServeHTTP(rw, r)
@@ -184,8 +194,8 @@ func (c *Client) Middleware(next http.Handler) http.Handler {
 
 // capturePanic queues a recovered panic, not handled by the program, with
 // the stack of the function that panicked.
-func (c *Client) capturePanic(v any, level ErrorLevel, opts ...ErrorOption) string {
-	e := c.newErrorEvent(level, opts)
+func (c *Client) capturePanic(ctx context.Context, v any, level ErrorLevel, opts ...ErrorOption) string {
+	e := c.newErrorEvent(ctx, level, opts)
 	m := mechanism{Type: "panic", Handled: false}
 	frames := panicFrames()
 	if err, ok := v.(error); ok {
@@ -198,7 +208,9 @@ func (c *Client) capturePanic(v any, level ErrorLevel, opts ...ErrorOption) stri
 }
 
 // newErrorEvent fills what every event carries, then applies the options.
-func (c *Client) newErrorEvent(level ErrorLevel, opts []ErrorOption) *errorEvent {
+// Without WithTrace the event belongs to the span running in ctx, or in the
+// request WithRequest named.
+func (c *Client) newErrorEvent(ctx context.Context, level ErrorLevel, opts []ErrorOption) *errorEvent {
 	e := &errorEvent{
 		EventID:     newEventID(),
 		Timestamp:   time.Now().UTC().Format(time.RFC3339Nano),
@@ -208,12 +220,18 @@ func (c *Client) newErrorEvent(level ErrorLevel, opts []ErrorOption) *errorEvent
 		Environment: c.opts.Environment,
 		ServerName:  hostname(),
 		Contexts:    runtimeContext(),
-		SDK:         errorSDK{Name: "viakite.go", Version: Version},
+		SDK:         errorSDK{Name: "velakite.go", Version: Version},
 	}
 	for _, o := range opts {
 		if o != nil {
 			o(e)
 		}
+	}
+	if e.TraceID == "" {
+		e.TraceID, e.SpanID = traceIDs(ctx)
+	}
+	if e.TraceID == "" && e.req != nil {
+		e.TraceID, e.SpanID = traceIDs(e.req.Context())
 	}
 	return e
 }

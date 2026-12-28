@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Logs sends log lines to Viakite Logs from a server. It is safe for use by
+// Logs sends log lines to Velakite Logs from a server. It is safe for use by
 // many goroutines. Make one with NewLogs and call Close before the program
 // exits, or the lines still waiting are lost. A log call never blocks on the
 // network and never panics: lines wait in memory and go in batches.
@@ -144,7 +144,7 @@ func (l *Logs) Close(ctx context.Context) error {
 // panics loses its line, and the error handler hears why. Call it deferred.
 func (c *logsCore) recoverLine() {
 	if r := recover(); r != nil {
-		c.cfg.onError(fmt.Errorf("viakite: log line dropped: %v", r))
+		c.cfg.onError(fmt.Errorf("velakite: log line dropped: %v", r))
 	}
 }
 
@@ -157,10 +157,13 @@ func (c *logsCore) enqueue(ctx context.Context, at time.Time, level LogLevel, ms
 	if c.cfg.traceContext != nil && ctx != nil {
 		line.TraceID, line.SpanID = c.cfg.traceContext(ctx)
 	}
+	if line.TraceID == "" {
+		line.TraceID, line.SpanID = traceIDs(ctx)
+	}
 	line.Attributes = fieldsToMap(fields, &line)
 	b, err := json.Marshal(line)
 	if err != nil {
-		c.cfg.onError(fmt.Errorf("viakite: log line dropped: %w", err))
+		c.cfg.onError(fmt.Errorf("velakite: log line dropped: %w", err))
 		return
 	}
 	c.push(b)
@@ -216,7 +219,7 @@ func (c *logsCore) flush(ctx context.Context) error {
 	for {
 		batch, dropped := c.next()
 		if dropped > 0 {
-			c.cfg.onError(fmt.Errorf("viakite: %d log line(s) dropped: the queue was full", dropped))
+			c.cfg.onError(fmt.Errorf("velakite: %d log line(s) dropped: the queue was full", dropped))
 		}
 		if len(batch) == 0 {
 			return errors.Join(errs...)

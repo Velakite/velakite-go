@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"bufio"
@@ -189,17 +189,17 @@ func (c *Client) pauseErrors(d time.Duration) {
 
 // postErrors makes one try to url: the errors endpoint, or its /sessions.
 func (c *Client) postErrors(ctx context.Context, url string, body []byte, events int) *Error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(untraced(ctx), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return &Error{Message: err.Error(), Events: events}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.opts.PublicKey)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "viakite-go/"+Version)
+	req.Header.Set("User-Agent", "velakite-go/"+Version)
 	res, err := c.opts.HTTPClient.Do(req)
 	if err != nil {
-		c.debugf("could not reach Viakite: %v", err)
-		return &Error{Message: "could not reach Viakite: " + err.Error(), Events: events}
+		c.debugf("could not reach Velakite: %v", err)
+		return &Error{Message: "could not reach Velakite: " + err.Error(), Events: events}
 	}
 	defer func() { _ = res.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
@@ -224,19 +224,39 @@ func (c *Client) postErrors(ctx context.Context, url string, body []byte, events
 }
 
 // recordingWriter remembers whether the handler started its answer, so
-// Middleware knows whether it may still answer 500.
+// Middleware knows whether it may still answer 500, and with which status,
+// for the request's span.
 type recordingWriter struct {
 	http.ResponseWriter
-	wrote bool
+	wrote   bool
+	status  int
+	noReply bool // hijacked or aborted: there is no status to tell
+}
+
+// answered is the status the client gets: 200 when the handler wrote
+// nothing, 0 when it took the connection over or aborted.
+func (w *recordingWriter) answered() int {
+	if w.status == 0 && !w.noReply {
+		return http.StatusOK
+	}
+	return w.status
+}
+
+// started notes the final status; the first one counts.
+func (w *recordingWriter) started(status int) {
+	w.wrote = true
+	if w.status == 0 && (status >= 200 || status == http.StatusSwitchingProtocols) {
+		w.status = status
+	}
 }
 
 func (w *recordingWriter) WriteHeader(status int) {
-	w.wrote = true
+	w.started(status)
 	w.ResponseWriter.WriteHeader(status)
 }
 
 func (w *recordingWriter) Write(b []byte) (int, error) {
-	w.wrote = true
+	w.started(http.StatusOK)
 	return w.ResponseWriter.Write(b)
 }
 
@@ -246,7 +266,7 @@ func (w *recordingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter
 // Flush keeps streaming handlers working through the middleware.
 func (w *recordingWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		w.wrote = true
+		w.started(http.StatusOK)
 		f.Flush()
 	}
 }
@@ -257,6 +277,6 @@ func (w *recordingWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if !ok {
 		return nil, nil, http.ErrNotSupported
 	}
-	w.wrote = true
+	w.wrote, w.noReply = true, true
 	return h.Hijack()
 }

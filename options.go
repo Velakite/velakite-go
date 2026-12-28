@@ -1,11 +1,10 @@
-package viakite
+package velakite
 
 import (
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -49,14 +48,15 @@ type Options struct {
 
 	// PublicKey (pk_live_… or pk_test_…) is the key error events are sent
 	// with; POST /v1/errors takes public keys only. Without it errors are
-	// not sent. Default: VIAKITE_PUBLIC_KEY.
+	// not sent. Default: the VELAKITE_PUBLIC_KEY environment variable. Every
+	// VELAKITE_ variable is also read under its old name, VIAKITE_….
 	PublicKey string
 	// ErrorsEndpoint is where error events go. Default: Endpoint with its
 	// last part, /events, changed to /errors (/errors is added when Endpoint
 	// doesn't end in /events).
 	ErrorsEndpoint string
 	// Release and Environment are put on every error event. Default: the
-	// VIAKITE_RELEASE and VIAKITE_ENV environment variables.
+	// VELAKITE_RELEASE and VELAKITE_ENV environment variables.
 	Release     string
 	Environment string
 	// DisableSessions turns release health off. Sessions are on by default
@@ -65,6 +65,17 @@ type Options struct {
 	// WithRequest) or crashed (a panic), and sends the counts once a minute
 	// and on Flush and Shutdown.
 	DisableSessions bool
+
+	// Tracing makes spans for Velakite Traces and sends them with PublicKey:
+	// requests through Middleware and Transport, queries through OpenDB, and
+	// StartSpan. Default: nil, off.
+	Tracing *TracingOptions
+	// TracesEndpoint is where spans go. Default: Endpoint with
+	// /otlp/v1/traces in place of /v1/events, else the key's region.
+	TracesEndpoint string
+	// Service is the service's name on spans. Default: the VELAKITE_SERVICE
+	// or OTEL_SERVICE_NAME variable, else the program's name.
+	Service string
 }
 
 var keyPattern = regexp.MustCompile(`^sk_(live|test)_([a-z]{2})_[a-z0-9]+$`)
@@ -76,16 +87,17 @@ func (o Options) resolve() (Options, error) {
 	o.SecretKey = strings.TrimSpace(o.SecretKey)
 	m := keyPattern.FindStringSubmatch(o.SecretKey)
 	if m == nil {
-		return o, errors.New("viakite: SecretKey must be a secret key, sk_live_… or sk_test_… (Settings → API keys)")
+		return o, errors.New("velakite: SecretKey must be a secret key, sk_live_… or sk_test_… (Settings → API keys)")
 	}
 	o.Project = strings.TrimSpace(o.Project)
 	if !projectPattern.MatchString(o.Project) {
-		return o, errors.New("viakite: Project must be the project's id, prj_…")
+		return o, errors.New("velakite: Project must be the project's id, prj_…")
 	}
 	if o.Endpoint == "" {
 		o.Endpoint = fmt.Sprintf("https://%s.e.%s/v1/events", m[2], Domain)
 	}
 	o.resolveErrors()
+	o.resolveTraces(m[2])
 	if o.FlushAt <= 0 {
 		o.FlushAt = 20
 	}
@@ -104,7 +116,7 @@ func (o Options) resolve() (Options, error) {
 		o.MaxQueueSize = 10000
 	}
 	if o.OnError == nil {
-		o.OnError = func(err error) { log.Printf("viakite: %v", err) }
+		o.OnError = func(err error) { log.Printf("velakite: %v", err) }
 	}
 	if o.HTTPClient == nil {
 		o.HTTPClient = &http.Client{Timeout: o.Timeout}
@@ -117,15 +129,32 @@ func (o Options) resolve() (Options, error) {
 func (o *Options) resolveErrors() {
 	o.PublicKey = strings.TrimSpace(o.PublicKey)
 	if o.PublicKey == "" {
-		o.PublicKey = strings.TrimSpace(os.Getenv("VIAKITE_PUBLIC_KEY"))
+		o.PublicKey = firstEnv("VELAKITE_PUBLIC_KEY", "VIAKITE_PUBLIC_KEY")
 	}
 	if o.ErrorsEndpoint == "" {
 		o.ErrorsEndpoint = strings.TrimSuffix(o.Endpoint, "/events") + "/errors"
 	}
 	if o.Release == "" {
-		o.Release = os.Getenv("VIAKITE_RELEASE")
+		o.Release = firstEnv("VELAKITE_RELEASE", "VIAKITE_RELEASE")
 	}
 	if o.Environment == "" {
-		o.Environment = os.Getenv("VIAKITE_ENV")
+		o.Environment = firstEnv("VELAKITE_ENV", "VIAKITE_ENV")
+	}
+}
+
+// resolveTraces fills the spans' defaults.
+func (o *Options) resolveTraces(region string) {
+	if o.TracesEndpoint == "" {
+		base, ok := strings.CutSuffix(o.Endpoint, "/v1/events")
+		if !ok {
+			base = fmt.Sprintf("https://%s.e.%s", region, Domain)
+		}
+		o.TracesEndpoint = base + "/otlp/v1/traces"
+	}
+	if o.Service = strings.TrimSpace(o.Service); o.Service == "" {
+		o.Service = firstEnv("VELAKITE_SERVICE", "VIAKITE_SERVICE", "OTEL_SERVICE_NAME")
+	}
+	if o.Service == "" {
+		o.Service = programName()
 	}
 }

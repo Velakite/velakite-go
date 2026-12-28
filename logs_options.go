@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 // LogLevel is how serious a log line is, from LevelTrace to LevelFatal.
 type LogLevel int
 
-// The six levels Viakite Logs stores, least serious first.
+// The six levels Velakite Logs stores, least serious first.
 const (
 	LevelTrace LogLevel = iota
 	LevelDebug
@@ -69,20 +69,20 @@ type logsConfig struct {
 }
 
 // WithService names the service the lines come from. Default: the
-// VIAKITE_SERVICE or OTEL_SERVICE_NAME variable, else the program's name.
+// VELAKITE_SERVICE or OTEL_SERVICE_NAME variable, else the program's name.
 func WithService(name string) LogsOption {
 	return func(c *logsConfig) { c.service = strings.TrimSpace(name) }
 }
 
 // WithEnvironment sets the environment, such as "production". Default: the
-// VIAKITE_ENVIRONMENT variable; with none, the server takes it from the key
+// VELAKITE_ENVIRONMENT variable; with none, the server takes it from the key
 // (live means production, test development).
 func WithEnvironment(name string) LogsOption {
 	return func(c *logsConfig) { c.environment = strings.TrimSpace(name) }
 }
 
 // WithRelease sets the release, such as a version or a commit. Default: the
-// first of VIAKITE_RELEASE, GITHUB_SHA, RENDER_GIT_COMMIT and
+// first of VELAKITE_RELEASE, GITHUB_SHA, RENDER_GIT_COMMIT and
 // HEROKU_SLUG_COMMIT that is set.
 func WithRelease(release string) LogsOption {
 	return func(c *logsConfig) { c.release = strings.TrimSpace(release) }
@@ -138,7 +138,8 @@ func WithLogsErrorHandler(fn func(error)) LogsOption {
 
 // WithTraceContext reads the OpenTelemetry trace and span ids from the
 // context of every log call, so lines link to their trace. Attributes named
-// trace_id and span_id win over it.
+// trace_id and span_id win over it. A line logged inside one of this SDK's
+// own spans gets its ids without it.
 func WithTraceContext(fn func(ctx context.Context) (traceID, spanID string)) LogsOption {
 	return func(c *logsConfig) { c.traceContext = fn }
 }
@@ -149,7 +150,7 @@ func regionOfPublicKey(key string) (string, error) {
 	parts := strings.Split(key, "_")
 	if len(parts) != 4 || parts[0] != "pk" || (parts[1] != "live" && parts[1] != "test") ||
 		len(parts[2]) != 2 || len(parts[3]) != 32 {
-		return "", errors.New("viakite: NewLogs needs the project's public key, pk_live_… or pk_test_… (Settings → API keys)")
+		return "", errors.New("velakite: NewLogs needs the project's public key, pk_live_… or pk_test_… (Settings → API keys)")
 	}
 	return parts[2], nil
 }
@@ -184,7 +185,7 @@ func resolveLogsConfig(publicKey string, opts []LogsOption) (logsConfig, error) 
 		c.httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
 	if c.onError == nil {
-		c.onError = func(err error) { log.Printf("viakite: %v", err) }
+		c.onError = func(err error) { log.Printf("velakite: %v", err) }
 	}
 	if c.sleep == nil {
 		c.sleep = realSleep
@@ -198,16 +199,16 @@ func resolveLogsConfig(publicKey string, opts []LogsOption) (logsConfig, error) 
 // and is left out of the lines.
 func (c *logsConfig) fillFixedFields() {
 	if c.service == "" {
-		c.service = firstEnv("VIAKITE_SERVICE", "OTEL_SERVICE_NAME")
+		c.service = firstEnv("VELAKITE_SERVICE", "VIAKITE_SERVICE", "OTEL_SERVICE_NAME")
 	}
 	if c.service == "" {
 		c.service = programName()
 	}
 	if c.environment == "" {
-		c.environment = firstEnv("VIAKITE_ENVIRONMENT")
+		c.environment = firstEnv("VELAKITE_ENVIRONMENT", "VIAKITE_ENVIRONMENT")
 	}
 	if c.release == "" {
-		c.release = firstEnv("VIAKITE_RELEASE", "GITHUB_SHA", "RENDER_GIT_COMMIT", "HEROKU_SLUG_COMMIT")
+		c.release = firstEnv("VELAKITE_RELEASE", "VIAKITE_RELEASE", "GITHUB_SHA", "RENDER_GIT_COMMIT", "HEROKU_SLUG_COMMIT")
 	}
 	if c.host == "" {
 		c.host, _ = os.Hostname()

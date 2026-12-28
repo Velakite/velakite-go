@@ -1,4 +1,4 @@
-package viakite
+package velakite
 
 import (
 	"context"
@@ -14,10 +14,10 @@ const maxBatchBytes = 450 << 10
 
 // The errors Track and Identify answer. The event is not sent.
 var (
-	ErrNoName    = errors.New("viakite: Track needs an event name")
-	ErrNoUserID  = errors.New("viakite: Identify needs a user id")
-	ErrQueueFull = errors.New("viakite: the queue is full; event dropped")
-	ErrShutDown  = errors.New("viakite: the client is shut down")
+	ErrNoName    = errors.New("velakite: Track needs an event name")
+	ErrNoUserID  = errors.New("velakite: Identify needs a user id")
+	ErrQueueFull = errors.New("velakite: the queue is full; event dropped")
+	ErrShutDown  = errors.New("velakite: the client is shut down")
 )
 
 // Client sends events from a server. It is safe for use by many goroutines.
@@ -33,6 +33,7 @@ type Client struct {
 	errs   errorQueue // error events, apart (errors_send.go)
 
 	sessions sessionCounter // requests for release health (errors_sessions.go)
+	traces   *tracer        // spans; nil when tracing is off (traces.go)
 
 	sending sync.Mutex // one batch on the wire at a time
 	wake    chan struct{}
@@ -48,6 +49,7 @@ func New(o Options) (*Client, error) {
 	}
 	c := &Client{opts: opts, sleep: realSleep, wake: make(chan struct{}, 1),
 		stop: make(chan struct{}), done: make(chan struct{})}
+	c.traces = newTracer(c)
 	go c.loop()
 	return c, nil
 }
@@ -74,11 +76,23 @@ func (c *Client) Identify(i Identify) error {
 		TS: millis(i.Timestamp), UserID: i.UserID, Traits: i.Traits, IP: i.IP, UserAgent: i.UserAgent})
 }
 
-// Flush sends every event waiting now, and the request counts of the
-// minutes that are over (all of them after Shutdown), and returns once they
-// are sent or have failed for good. It returns the failures, joined; the
-// events of a failed batch are not tried again.
+// Flush sends every event, error and span waiting now, and the request
+// counts of the minutes that are over (all of them after Shutdown), and
+// returns once they are sent or have failed for good. It returns the
+// failures, joined; what was in a failed batch is not tried again.
 func (c *Client) Flush(ctx context.Context) error {
+	if c.traces == nil {
+		return c.flushEvents(ctx)
+	}
+	// Side by side, so neither uses up the other's time on Shutdown.
+	spans := make(chan error, 1)
+	go func() { spans <- c.traces.flush(ctx) }()
+	err := c.flushEvents(ctx)
+	return errors.Join(err, <-spans)
+}
+
+// flushEvents is Flush without the spans, which have a sender of their own.
+func (c *Client) flushEvents(ctx context.Context) error {
 	c.sending.Lock()
 	defer c.sending.Unlock()
 	var errs []error
@@ -104,6 +118,7 @@ func (c *Client) Shutdown(ctx context.Context) error {
 	already := c.closed
 	c.closed = true
 	c.mu.Unlock()
+	c.traces.close()
 	if !already {
 		close(c.stop)
 		<-c.done
@@ -165,7 +180,7 @@ func (c *Client) loop() {
 		case <-c.wake:
 		case <-tick:
 		}
-		if err := c.Flush(context.Background()); err != nil {
+		if err := c.flushEvents(context.Background()); err != nil {
 			c.opts.OnError(err)
 		}
 	}
